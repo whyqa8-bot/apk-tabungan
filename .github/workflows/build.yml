@@ -1,0 +1,74 @@
+name: Build APK Tabungan Teko Bersama
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil isi repo
+        uses: actions/checkout@v4
+
+      - name: Siapkan project (otomatis unzip jika ada file ZIP di root)
+        run: |
+          set -e
+          if [ -f settings.gradle ]; then
+            PROJ="."
+          else
+            shopt -s nullglob
+            zips=(*.zip)
+            if [ ${#zips[@]} -eq 0 ]; then
+              echo "::error::Tidak ada settings.gradle maupun file .zip di root repo. Upload ZIP project ke root repo."
+              exit 1
+            fi
+            echo "Membuka ${zips[0]}"
+            mkdir -p _unz
+            unzip -oq "${zips[0]}" -d _unz
+            found=$(find _unz -name settings.gradle | head -1)
+            if [ -z "$found" ]; then
+              echo "::error::settings.gradle tidak ditemukan di dalam ZIP."
+              exit 1
+            fi
+            PROJ=$(dirname "$found")
+          fi
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+          echo "Project ada di: $PROJ"
+          ls -la "$PROJ" "$PROJ/app"
+
+      - name: Pasang Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Pasang Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Build APK
+        run: |
+          cd "$PROJ"
+          gradle assembleRelease --no-daemon --stacktrace
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/release/*.apk "$GITHUB_WORKSPACE/out/TabunganTekoBersama.apk"
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Simpan APK sebagai artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TabunganTekoBersama-APK
+          path: out/TabunganTekoBersama.apk
+
+      - name: Terbitkan APK ke Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Tabungan Teko Bersama build ${{ github.run_number }}
+          files: out/TabunganTekoBersama.apk
